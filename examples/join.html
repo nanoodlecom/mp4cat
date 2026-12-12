@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Join two MP4 clips · mp4cat</title>
+  <style>
+    :root { color-scheme: dark; font: 100%/1.55 system-ui, sans-serif; color: #ecf1fa; background: #10161f; }
+    main { margin: clamp(1rem, 4vw, 3rem) auto; width: min(36rem, 94%); overflow-wrap: anywhere; }
+    h1 { margin-bottom: .5rem; font-size: clamp(1.55rem, 5vw, 2rem); line-height: 1.15; }
+    p { color: #cfdbef; }
+    form { padding: 1rem; border: 1px solid #4a5f79; border-radius: .75rem; }
+    label, input, video { display: block; width: 100%; }
+    input, button { font: inherit; }
+    input { margin: .35rem 0 1rem; }
+    button, input::file-selector-button { min-height: 44px; border: none; border-radius: .4rem;
+      padding: .55rem .85rem; font-weight: 650; background: #b6dcff; color: #0c1a2d; cursor: pointer; }
+    input::file-selector-button { margin-right: .6rem; background: #d1ddef; }
+    button:disabled { opacity: .7; cursor: wait; }
+    :focus-visible { outline: .2rem solid #ffdc7f; outline-offset: .25rem; }
+    a { color: #96e9f8; text-underline-offset: .2em; }
+    output { display: block; margin: 1rem 0 0; scroll-margin-block: 2rem; }
+    output:empty { margin: 0; }
+    video { max-height: 55vh; margin: 1rem 0; background: black; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Join two MP4 clips</h1>
+    <p>Choose two short videos with matching tracks. They stay in this tab.
+      The second plays immediately after the first.</p>
+    <p>For the <a href="https://nanoodle.com/guide/examples/add-snow-to-a-clip#result"
+        target="_blank" rel="noopener">Nanoodle lake example</a>, choose
+      <strong>plain.mp4</strong> first and <strong>snow.mp4</strong> second.
+      After about five seconds the dock turns white and a soft rumble starts again.</p>
+    <form>
+      <label>First clip <input type="file" accept="video/mp4,.mp4" required></label>
+      <label>Second clip <input type="file" accept="video/mp4,.mp4" required></label>
+      <button type="submit" disabled>Join clips</button>
+      <output tabindex="-1" aria-live="polite">Open this page through the local server in the README and enable JavaScript.</output>
+    </form>
+    <section hidden aria-label="Result">
+      <video controls playsinline aria-label="Joined video"></video>
+      <a download="joined.mp4">Save joined.mp4</a>
+    </section>
+  </main>
+  <script type="module">
+    import { joinClips } from "./join.mjs";
+
+    const form = document.querySelector("form");
+    const inputs = [...form.querySelectorAll("input")];
+    const button = form.querySelector("button");
+    const message = form.querySelector("output");
+    const result = document.querySelector("section");
+    const video = result.querySelector("video");
+    const download = result.querySelector("a");
+
+    function resetResult() {
+      if (video.src) {
+        video.pause();
+        URL.revokeObjectURL(video.src);
+        video.removeAttribute("src");
+        video.load();
+        download.removeAttribute("href");
+      }
+      result.hidden = true;
+      message.textContent = "";
+    }
+
+    form.addEventListener("change", resetResult);
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      resetResult();
+      const files = inputs.map(input => input.files[0]);
+      for (const field of [...inputs, button]) field.disabled = true;
+      message.textContent = "Checking both clips…";
+      try {
+        const { file, frames, seconds } = await joinClips(files);
+        const url = URL.createObjectURL(file);
+        video.src = url;
+        download.href = url;
+        message.textContent = `${frames} video frames in ${seconds.toFixed(2)} seconds.`;
+        result.hidden = false;
+      } catch (error) {
+        message.textContent = error.message;
+      } finally {
+        for (const field of [...inputs, button]) field.disabled = false;
+        message.focus();
+      }
+    });
+
+    button.disabled = false;
+    message.textContent = "";
+  </script>
+</body>
+</html>
