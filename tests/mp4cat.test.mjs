@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { joinClips } from "../examples/join.mjs";
 import { isMp4, mp4ParamsMatch, mp4Compat, concatMp4, parseMp4, mp4Info } from "../src/index.mjs";
 
 const run = promisify(execFile);
@@ -392,6 +393,41 @@ test("ALAC and Opus nested configs survive compatibility checks and full remux/d
     const { stderr } = await run("ffmpeg", ["-v", "error", "-i", output, "-f", "null", "-"]);
     assert.equal(stderr.trim(), "");
   }
+});
+
+test("the README and browser example join matching clips in the same order", async t => {
+  if(!dir) return t.skip(skipMsg);
+  const project = dirname(dirname(CLI));
+  const guide = await readFile(join(project, "README.md"), "utf8");
+  const source = guide.match(/```js\n([\s\S]+?)\n```/)[1];
+  await writeFile(join(dir, "plain.mp4"), A);
+  await writeFile(join(dir, "snow.mp4"), B);
+
+  // Run the published example unchanged. Resolve the package through
+  // its self-reference, then work with the files in the fixture directory.
+  const program = `process.chdir(${JSON.stringify(dir)});\n${source}`;
+  const example = () => run(process.execPath, ["--input-type=module", "--eval", program], { cwd: project });
+  await example();
+  await assert.rejects(example, /EEXIST/);
+
+  const commands = guide.match(/^npx mp4cat .+$/gm);
+  assert.equal(commands.length, 3);
+  for (const command of commands) {
+    await run(process.execPath, [CLI, ...command.split(" ").slice(2)], { cwd: dir });
+  }
+  const expected = Buffer.from(concatMp4([A, B]));
+  assert.deepEqual(await readFile(join(dir, "joined.mp4")), expected);
+  assert.deepEqual(await readFile(join(dir, "comparison.mp4")), expected);
+
+  const first = new File([A], "plain.mp4");
+  const second = new File([B], "snow.mp4");
+  const { file, frames, seconds } = await joinClips([first, second]);
+  assert.equal(file.type, "video/mp4");
+  assert.deepEqual(Buffer.from(await file.arrayBuffer()), expected);
+  assert.equal(frames, 60);
+  assert.equal(seconds, mp4Info(expected).duration);
+  await assert.rejects(joinClips([first, new File([OTHER], "wide.mp4")]), /wide\.mp4.*640x480/);
+  await assert.rejects(joinClips([new File([M4A1], "a.m4a"), new File([M4A2], "b.m4a")]), /video track/);
 });
 
 test("cleanup", async (t) => {
